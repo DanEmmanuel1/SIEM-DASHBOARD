@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIEM Dashboard — Emmanuel Dan</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;500;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-void: #020408; --bg-deep: #050d15; --bg-panel: #071018; --bg-card: #0a1520; --bg-hover: #0e1d2e;
+    --accent-primary: #00d4ff; --accent-secondary: #00ff88; --accent-warning: #ffaa00;
+    --accent-danger: #ff3355; --accent-critical: #ff0044; --accent-medium: #ffcc00; --accent-low: #00ff88;
+    --text-primary: #e0f4ff; --text-secondary: #7ab8d4; --text-muted: #3a6a8a;
+    --border-dim: #0e2535; --grid-line: #0a1e2e; --scan-line: rgba(0, 212, 255, 0.03);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg-void); font-family: 'Rajdhani', sans-serif; color: var(--text-primary); min-height: 100vh; overflow-x: hidden; background-image: repeating-linear-gradient(0deg, var(--grid-line) 0px, var(--grid-line) 1px, transparent 1px, transparent 40px), repeating-linear-gradient(90deg, var(--grid-line) 0px, var(--grid-line) 1px, transparent 1px, transparent 40px); }
+  body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: repeating-linear-gradient(0deg, var(--scan-line) 0px, var(--scan-line) 2px, transparent 2px, transparent 4px); pointer-events: none; z-index: 1000; }
+  .header { position: sticky; top: 0; z-index: 100; background: rgba(2,4,8,0.95); backdrop-filter: blur(20px); border-bottom: 1px solid var(--border-dim); padding: 0 32px; height: 64px; display: flex; align-items: center; justify-content: space-between; }
+  .header::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--accent-primary), transparent); }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-icon { width: 36px; height: 36px; border: 2px solid var(--accent-primary); display: flex; align-items: center; justify-content: center; clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%); background: rgba(0,212,255,0.1); }
+  .logo-icon::before { content: '⬡'; color: var(--accent-primary); font-size: 20px; }
+  .logo-text { font-family: 'Orbitron', monospace; font-size: 16px; font-weight: 700; letter-spacing: 3px; color: var(--accent-primary); text-shadow: 0 0 20px var(--accent-primary); }
+  .logo-sub { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-muted); letter-spacing: 2px; }
+  .header-right { display: flex; align-items: center; gap: 24px; }
+  .status-indicator { display: flex; align-items: center; gap: 8px; font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--accent-secondary); }
+  .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-secondary); box-shadow: 0 0 10px var(--accent-secondary); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(0.8); } }
+  .timestamp { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--text-muted); }
+  .refresh-btn { background: transparent; border: 1px solid var(--accent-primary); color: var(--accent-primary); padding: 6px 16px; font-family: 'Orbitron', monospace; font-size: 10px; letter-spacing: 2px; cursor: pointer; transition: all 0.3s; clip-path: polygon(8px 0%, 100% 0%, calc(100% - 8px) 100%, 0% 100%); }
+  .refresh-btn:hover { background: rgba(0,212,255,0.1); box-shadow: 0 0 20px rgba(0,212,255,0.3); }
+  .main { padding: 24px 32px; max-width: 1600px; margin: 0 auto; }
+  .operator-bar { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; padding: 12px 20px; background: var(--bg-panel); border: 1px solid var(--border-dim); border-left: 3px solid var(--accent-primary); }
+  .operator-label { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--text-muted); letter-spacing: 2px; }
+  .operator-value { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--accent-primary); }
+  .operator-divider { width: 1px; height: 16px; background: var(--border-dim); }
+  .stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 24px; }
+  .stat-card { background: var(--bg-card); border: 1px solid var(--border-dim); padding: 20px; position: relative; overflow: hidden; transition: all 0.3s; animation: fadeInUp 0.6s ease backwards; }
+  .stat-card:nth-child(1){animation-delay:0.1s} .stat-card:nth-child(2){animation-delay:0.2s} .stat-card:nth-child(3){animation-delay:0.3s} .stat-card:nth-child(4){animation-delay:0.4s} .stat-card:nth-child(5){animation-delay:0.5s}
+  @keyframes fadeInUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+  .stat-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--card-accent, var(--accent-primary)); box-shadow: 0 0 10px var(--card-accent, var(--accent-primary)); }
+  .stat-card:hover { border-color: var(--card-accent, var(--accent-primary)); background: var(--bg-hover); transform: translateY(-2px); box-shadow: 0 8px 32px rgba(0,0,0,0.4); }
+  .stat-card.blue{--card-accent:var(--accent-primary)} .stat-card.green{--card-accent:var(--accent-secondary)} .stat-card.orange{--card-accent:var(--accent-warning)} .stat-card.red{--card-accent:var(--accent-danger)} .stat-card.purple{--card-accent:#aa44ff}
+  .stat-label { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 8px; }
+  .stat-value { font-family: 'Orbitron', monospace; font-size: 36px; font-weight: 900; color: var(--card-accent, var(--accent-primary)); text-shadow: 0 0 20px var(--card-accent, var(--accent-primary)); line-height: 1; margin-bottom: 8px; }
+  .stat-desc { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+  .stat-trend { position: absolute; bottom: 12px; right: 16px; font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--card-accent, var(--accent-primary)); opacity: 0.6; }
+  .dashboard-grid { display: grid; grid-template-columns: 1fr 1fr 380px; grid-template-rows: auto auto; gap: 16px; margin-bottom: 16px; }
+  .panel { background: var(--bg-card); border: 1px solid var(--border-dim); overflow: hidden; animation: fadeInUp 0.8s ease backwards; }
+  .panel:nth-child(1){animation-delay:0.3s} .panel:nth-child(2){animation-delay:0.4s} .panel:nth-child(3){animation-delay:0.5s;grid-row:span 2} .panel:nth-child(4){animation-delay:0.6s} .panel:nth-child(5){animation-delay:0.7s}
+  .panel-header { padding: 14px 20px; border-bottom: 1px solid var(--border-dim); display: flex; align-items: center; justify-content: space-between; background: rgba(0,212,255,0.03); }
+  .panel-title { font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700; letter-spacing: 3px; color: var(--accent-primary); display: flex; align-items: center; gap: 10px; }
+  .panel-title::before { content: ''; width: 6px; height: 6px; background: var(--accent-primary); box-shadow: 0 0 8px var(--accent-primary); clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%); }
+  .panel-badge { font-family: 'Share Tech Mono', monospace; font-size: 10px; padding: 3px 10px; border: 1px solid currentColor; letter-spacing: 1px; }
+  .badge-live{color:var(--accent-secondary);border-color:var(--accent-secondary);animation:blink 2s infinite} .badge-warn{color:var(--accent-warning)} .badge-danger{color:var(--accent-danger)} .badge-ok{color:var(--accent-secondary)}
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .panel-body { padding: 20px; }
+  .threat-table { width: 100%; border-collapse: collapse; }
+  .threat-table th { font-family: 'Share Tech Mono', monospace; font-size: 9px; letter-spacing: 2px; color: var(--text-muted); text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border-dim); text-transform: uppercase; }
+  .threat-table td { padding: 10px 12px; font-size: 13px; font-weight: 500; border-bottom: 1px solid rgba(10,30,46,0.5); transition: background 0.2s; }
+  .threat-table tr:hover td { background: rgba(0,212,255,0.03); }
+  .severity-badge { font-family: 'Share Tech Mono', monospace; font-size: 9px; letter-spacing: 1px; padding: 3px 8px; border: 1px solid currentColor; }
+  .sev-critical{color:var(--accent-critical);background:rgba(255,0,68,0.1)} .sev-high{color:var(--accent-danger);background:rgba(255,51,85,0.1)} .sev-medium{color:var(--accent-medium);background:rgba(255,204,0,0.1)} .sev-low{color:var(--accent-secondary);background:rgba(0,255,136,0.1)}
+  .port-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 8px; }
+  .port-item { padding: 10px 8px; border: 1px solid var(--border-dim); text-align: center; transition: all 0.2s; cursor: default; }
+  .port-item:hover { border-color: var(--port-color); background: rgba(0,0,0,0.3); }
+  .port-number { font-family: 'Orbitron', monospace; font-size: 14px; font-weight: 700; color: var(--port-color); text-shadow: 0 0 10px var(--port-color); }
+  .port-service { font-family: 'Share Tech Mono', monospace; font-size: 9px; color: var(--text-muted); margin-top: 4px; letter-spacing: 1px; }
+  .port-risk { font-size: 9px; margin-top: 4px; font-weight: 600; }
+  .activity-feed { display: flex; flex-direction: column; gap: 0; }
+  .activity-item { padding: 12px 16px; border-bottom: 1px solid var(--border-dim); display: flex; gap: 12px; align-items: flex-start; transition: background 0.2s; animation: slideIn 0.4s ease backwards; }
+  .activity-item:hover { background: rgba(0,212,255,0.03); }
+  @keyframes slideIn { from{opacity:0;transform:translateX(-10px)} to{opacity:1;transform:translateX(0)} }
+  .activity-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; box-shadow: 0 0 8px currentColor; }
+  .dot-critical{color:var(--accent-critical);background:var(--accent-critical)} .dot-high{color:var(--accent-danger);background:var(--accent-danger)} .dot-medium{color:var(--accent-warning);background:var(--accent-warning)} .dot-low{color:var(--accent-secondary);background:var(--accent-secondary)} .dot-info{color:var(--accent-primary);background:var(--accent-primary)}
+  .activity-content { flex: 1; }
+  .activity-title { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 2px; }
+  .activity-detail { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-muted); }
+  .activity-time { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-muted); flex-shrink: 0; }
+  .score-container { display: flex; flex-direction: column; align-items: center; padding: 24px 0; }
+  .score-ring { position: relative; width: 160px; height: 160px; margin-bottom: 20px; }
+  .score-ring svg { transform: rotate(-90deg); }
+  .score-ring-bg { fill: none; stroke: var(--border-dim); stroke-width: 8; }
+  .score-ring-fill { fill: none; stroke: var(--accent-secondary); stroke-width: 8; stroke-linecap: round; stroke-dasharray: 408; stroke-dashoffset: 408; filter: drop-shadow(0 0 8px var(--accent-secondary)); transition: stroke-dashoffset 2s ease; }
+  .score-value { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); text-align: center; }
+  .score-number { font-family: 'Orbitron', monospace; font-size: 40px; font-weight: 900; color: var(--accent-secondary); text-shadow: 0 0 20px var(--accent-secondary); line-height: 1; }
+  .score-label { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-muted); letter-spacing: 2px; }
+  .score-breakdown { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+  .score-item { display: flex; align-items: center; gap: 10px; }
+  .score-item-label { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-muted); width: 80px; letter-spacing: 1px; }
+  .score-bar { flex: 1; height: 4px; background: var(--border-dim); position: relative; overflow: hidden; }
+  .score-bar-fill { height: 100%; background: var(--bar-color); box-shadow: 0 0 6px var(--bar-color); transition: width 1.5s ease; width: 0%; }
+  .score-item-val { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--bar-color); width: 28px; text-align: right; }
+  .interface-list { display: flex; flex-direction: column; gap: 8px; }
+  .interface-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border: 1px solid var(--border-dim); transition: all 0.2s; }
+  .interface-item:hover { border-color: var(--accent-primary); background: rgba(0,212,255,0.03); }
+  .interface-name { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--text-secondary); }
+  .interface-ip { font-family: 'Share Tech Mono', monospace; font-size: 12px; color: var(--accent-primary); }
+  .interface-status { font-family: 'Share Tech Mono', monospace; font-size: 9px; padding: 2px 8px; letter-spacing: 1px; }
+  .status-up{color:var(--accent-secondary);border:1px solid var(--accent-secondary);background:rgba(0,255,136,0.1)} .status-down{color:var(--text-muted);border:1px solid var(--border-dim)}
+  .bottom-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  .integrity-list { display: flex; flex-direction: column; gap: 8px; }
+  .integrity-item { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--border-dim); transition: all 0.2s; }
+  .integrity-item:hover { border-color: var(--accent-warning); }
+  .integrity-icon { font-size: 16px; flex-shrink: 0; }
+  .integrity-path { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-secondary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .integrity-change { font-family: 'Share Tech Mono', monospace; font-size: 9px; padding: 2px 6px; letter-spacing: 1px; }
+  .change-modified{color:var(--accent-warning);border:1px solid var(--accent-warning)} .change-added{color:var(--accent-secondary);border:1px solid var(--accent-secondary)} .change-deleted{color:var(--accent-danger);border:1px solid var(--accent-danger)}
+  .password-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  .pwd-stat { padding: 12px; border: 1px solid var(--border-dim); text-align: center; }
+  .pwd-stat-num { font-family: 'Orbitron', monospace; font-size: 24px; font-weight: 700; color: var(--stat-color); text-shadow: 0 0 15px var(--stat-color); }
+  .pwd-stat-label { font-family: 'Share Tech Mono', monospace; font-size: 9px; color: var(--text-muted); letter-spacing: 1px; margin-top: 4px; }
+  .footer { margin-top: 24px; padding: 16px 32px; border-top: 1px solid var(--border-dim); display: flex; justify-content: space-between; align-items: center; }
+  .footer-text { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-muted); letter-spacing: 2px; }
+  .footer-version { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--accent-primary); opacity: 0.5; }
+  ::-webkit-scrollbar{width:4px} ::-webkit-scrollbar-track{background:var(--bg-void)} ::-webkit-scrollbar-thumb{background:var(--border-dim)} ::-webkit-scrollbar-thumb:hover{background:var(--accent-primary)}
+  @media(max-width:1200px){.stats-grid{grid-template-columns:repeat(3,1fr)}.dashboard-grid{grid-template-columns:1fr 1fr}.panel:nth-child(3){grid-row:auto;grid-column:span 2}.bottom-grid{grid-template-columns:1fr 1fr}}
+  @media(max-width:768px){.main{padding:16px}.stats-grid{grid-template-columns:repeat(2,1fr)}.dashboard-grid{grid-template-columns:1fr}.bottom-grid{grid-template-columns:1fr}.header{padding:0 16px}.logo-text{font-size:13px}}
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="logo">
+    <div class="logo-icon"></div>
+    <div>
+      <div class="logo-text">SIEM DASHBOARD</div>
+      <div class="logo-sub">SECURITY INFORMATION & EVENT MANAGEMENT</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="status-indicator"><div class="pulse-dot"></div>SYSTEM ONLINE</div>
+    <div class="timestamp" id="timestamp"></div>
+    <button class="refresh-btn" onclick="loadDashboardData()">↻ REFRESH</button>
+  </div>
+</header>
+
+<main class="main">
+
+  <div class="operator-bar">
+    <span class="operator-label">OPERATOR</span><span class="operator-value">EMMANUEL DAN</span>
+    <div class="operator-divider"></div>
+    <span class="operator-label">HOST</span><span class="operator-value">192.168.2.149</span>
+    <div class="operator-divider"></div>
+    <span class="operator-label">GATEWAY</span><span class="operator-value">192.168.2.1</span>
+    <div class="operator-divider"></div>
+    <span class="operator-label">LAST SCAN</span><span class="operator-value" id="last-scan">--:--:--</span>
+    <div class="operator-divider"></div>
+    <span class="operator-label">STATUS</span><span class="operator-value" style="color:var(--accent-secondary)">● PROTECTED</span>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-card blue">
+      <div class="stat-label">OPEN PORTS</div>
+      <div class="stat-value" id="stat-ports">--</div>
+      <div class="stat-desc">Risky ports detected</div>
+      <div class="stat-trend">↑ MONITOR</div>
+    </div>
+    <div class="stat-card red">
+      <div class="stat-label">THREATS FOUND</div>
+      <div class="stat-value" id="stat-threats">--</div>
+      <div class="stat-desc">From Windows Event Logs</div>
+      <div class="stat-trend">⚠ REVIEW</div>
+    </div>
+    <div class="stat-card orange">
+      <div class="stat-label">VULNERABILITIES</div>
+      <div class="stat-value" id="stat-vulns">--</div>
+      <div class="stat-desc">On scanned targets</div>
+      <div class="stat-trend">RISK SCORE</div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-label">FILES CHANGED</div>
+      <div class="stat-value" id="stat-files">--</div>
+      <div class="stat-desc">Integrity changes detected</div>
+      <div class="stat-trend">✓ ACTIVE</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="stat-label">PASSWORDS AUDITED</div>
+      <div class="stat-value" id="stat-passwords">--</div>
+      <div class="stat-desc" id="stat-passwords-desc">Checking breach database</div>
+      <div class="stat-trend">⚠ AUDIT</div>
+    </div>
+  </div>
+
+  <div class="dashboard-grid">
+
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">PORT SCAN RESULTS</div>
+        <span class="panel-badge badge-warn" id="port-badge">SCANNING</span>
+      </div>
+      <div class="panel-body">
+        <div class="port-grid">
+          <div class="port-item" style="--port-color:var(--accent-danger)"><div class="port-number">135</div><div class="port-service">MSRPC</div><div class="port-risk" style="color:var(--accent-danger)">HIGH</div></div>
+          <div class="port-item" style="--port-color:var(--accent-critical)"><div class="port-number">445</div><div class="port-service">SMB</div><div class="port-risk" style="color:var(--accent-critical)">CRITICAL</div></div>
+          <div class="port-item" style="--port-color:var(--accent-secondary);opacity:0.4"><div class="port-number">22</div><div class="port-service">SSH</div><div class="port-risk" style="color:var(--accent-secondary)">CLOSED</div></div>
+          <div class="port-item" style="--port-color:var(--accent-secondary);opacity:0.4"><div class="port-number">80</div><div class="port-service">HTTP</div><div class="port-risk" style="color:var(--accent-secondary)">CLOSED</div></div>
+          <div class="port-item" style="--port-color:var(--accent-secondary);opacity:0.4"><div class="port-number">443</div><div class="port-service">HTTPS</div><div class="port-risk" style="color:var(--accent-secondary)">CLOSED</div></div>
+          <div class="port-item" style="--port-color:var(--accent-secondary);opacity:0.4"><div class="port-number">3389</div><div class="port-service">RDP</div><div class="port-risk" style="color:var(--accent-secondary)">CLOSED</div></div>
+        </div>
+        <div style="margin-top:20px">
+          <table class="threat-table">
+            <thead><tr><th>PORT</th><th>SERVICE</th><th>SEVERITY</th><th>RECOMMENDATION</th></tr></thead>
+            <tbody id="vuln-body">
+              <tr><td style="font-family:'Share Tech Mono',monospace;color:var(--accent-primary)">135</td><td>msrpc</td><td><span class="severity-badge sev-high">HIGH</span></td><td style="font-size:11px;color:var(--text-muted)">Block external traffic</td></tr>
+              <tr><td style="font-family:'Share Tech Mono',monospace;color:var(--accent-primary)">445</td><td>microsoft-ds</td><td><span class="severity-badge sev-critical">CRITICAL</span></td><td style="font-size:11px;color:var(--text-muted)">Disable SMBv1, patch system</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">THREAT DETECTION LOG</div>
+        <span class="panel-badge badge-danger" id="threat-badge">LOADING</span>
+      </div>
+      <div class="panel-body" style="padding:0">
+        <table class="threat-table">
+          <thead><tr><th style="padding:12px 16px">LEVEL</th><th>TYPE</th><th>TIME</th><th>DETAILS</th></tr></thead>
+          <tbody id="threat-body">
+            <tr><td><span class="severity-badge sev-medium">MEDIUM</span></td><td style="font-size:12px">Loading...</td><td style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--text-muted)">--:--</td><td style="font-size:11px;color:var(--text-muted)">Fetching event data</td></tr>
+          </tbody>
+        </table>
+        <div id="threat-footer" style="padding:10px 16px;font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--text-muted);border-top:1px solid var(--border-dim)">LOADING...</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">SECURITY SCORE</div>
+        <span class="panel-badge badge-ok" id="score-badge">CALCULATING</span>
+      </div>
+      <div class="panel-body">
+        <div class="score-container">
+          <div class="score-ring">
+            <svg width="160" height="160" viewBox="0 0 160 160">
+              <circle class="score-ring-bg" cx="80" cy="80" r="65"/>
+              <circle class="score-ring-fill" cx="80" cy="80" r="65"/>
+            </svg>
+            <div class="score-value">
+              <div class="score-number" id="score-number">--</div>
+              <div class="score-label">/100</div>
+            </div>
+          </div>
+          <div class="score-breakdown" style="padding:0 8px">
+            <div class="score-item"><div class="score-item-label">FIREWALL</div><div class="score-bar"><div class="score-bar-fill" id="bar-firewall" style="--bar-color:var(--accent-secondary)"></div></div><div class="score-item-val" id="val-firewall" style="--bar-color:var(--accent-secondary)">--</div></div>
+            <div class="score-item"><div class="score-item-label">PORTS</div><div class="score-bar"><div class="score-bar-fill" id="bar-ports" style="--bar-color:var(--accent-warning)"></div></div><div class="score-item-val" id="val-ports" style="--bar-color:var(--accent-warning)">--</div></div>
+            <div class="score-item"><div class="score-item-label">SSH</div><div class="score-bar"><div class="score-bar-fill" id="bar-ssh" style="--bar-color:var(--accent-secondary)"></div></div><div class="score-item-val" id="val-ssh" style="--bar-color:var(--accent-secondary)">--</div></div>
+            <div class="score-item"><div class="score-item-label">VULNS</div><div class="score-bar"><div class="score-bar-fill" id="bar-vulns" style="--bar-color:var(--accent-danger)"></div></div><div class="score-item-val" id="val-vulns" style="--bar-color:var(--accent-danger)">--</div></div>
+            <div class="score-item"><div class="score-item-label">PASSWORDS</div><div class="score-bar"><div class="score-bar-fill" id="bar-passwords" style="--bar-color:var(--accent-warning)"></div></div><div class="score-item-val" id="val-passwords" style="--bar-color:var(--accent-warning)">--</div></div>
+            <div class="score-item"><div class="score-item-label">FILES</div><div class="score-bar"><div class="score-bar-fill" id="bar-files" style="--bar-color:var(--accent-secondary)"></div></div><div class="score-item-val" id="val-files" style="--bar-color:var(--accent-secondary)">--</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-header" style="margin-top:0">
+        <div class="panel-title">NETWORK INTERFACES</div>
+        <span class="panel-badge badge-ok">2 ACTIVE</span>
+      </div>
+      <div class="panel-body">
+        <div class="interface-list">
+          <div class="interface-item"><div class="interface-name">ETHERNET</div><div class="interface-ip">192.168.2.149</div><div class="interface-status status-up">UP</div></div>
+          <div class="interface-item"><div class="interface-name">WI-FI</div><div class="interface-ip">192.168.2.136</div><div class="interface-status status-up">UP</div></div>
+          <div class="interface-item"><div class="interface-name">LOOPBACK</div><div class="interface-ip">127.0.0.1</div><div class="interface-status status-up">UP</div></div>
+          <div class="interface-item"><div class="interface-name">BLUETOOTH</div><div class="interface-ip">169.254.225.185</div><div class="interface-status status-down">DOWN</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">VULNERABILITY SCAN — GATEWAY</div>
+        <span class="panel-badge badge-danger" id="vuln-badge">HIGH RISK</span>
+      </div>
+      <div class="panel-body" style="padding:0">
+        <table class="threat-table">
+          <thead><tr><th style="padding:12px 16px">PORT</th><th>SERVICE</th><th>SEVERITY</th><th>RECOMMENDATION</th></tr></thead>
+          <tbody id="vuln-detail-body">
+            <tr><td style="font-family:'Share Tech Mono',monospace;color:var(--accent-primary)">53</td><td>DNS</td><td><span class="severity-badge sev-low">LOW</span></td><td style="font-size:11px;color:var(--text-muted)">Restrict to authorized clients</td></tr>
+            <tr><td style="font-family:'Share Tech Mono',monospace;color:var(--accent-primary)">80</td><td>HTTP</td><td><span class="severity-badge sev-medium">MEDIUM</span></td><td style="font-size:11px;color:var(--text-muted)">Redirect to HTTPS</td></tr>
+            <tr><td style="font-family:'Share Tech Mono',monospace;color:var(--accent-primary)">443</td><td>HTTPS</td><td><span class="severity-badge sev-low">LOW</span></td><td style="font-size:11px;color:var(--text-muted)">Use TLS 1.2+</td></tr>
+            <tr><td style="font-family:'Share Tech Mono',monospace;color:var(--accent-primary)">445</td><td>SMB</td><td><span class="severity-badge sev-critical">CRITICAL</span></td><td style="font-size:11px;color:var(--text-muted)">Disable SMBv1 immediately</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">RECENT ACTIVITY</div>
+        <span class="panel-badge badge-live">● LIVE</span>
+      </div>
+      <div class="activity-feed" id="activity-feed">
+        <div class="activity-item"><div class="activity-dot dot-info"></div><div class="activity-content"><div class="activity-title">Loading activity...</div><div class="activity-detail">Fetching from all tools</div></div><div class="activity-time">--:--</div></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="bottom-grid">
+
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">FILE INTEGRITY MONITOR</div>
+        <span class="panel-badge badge-warn" id="integrity-badge">LOADING</span>
+      </div>
+      <div class="panel-body">
+        <div class="integrity-list" id="integrity-list">
+          <div class="integrity-item"><div class="integrity-icon">🔍</div><div class="integrity-path">Loading integrity data...</div></div>
+        </div>
+        <div style="margin-top:16px;padding:10px 14px;border:1px solid var(--border-dim);font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--text-muted)">MONITORING: IMPORTANT FOLDERS — INTERVAL: 1 MIN</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">DNS & ROUTING</div>
+        <span class="panel-badge badge-ok">GATEWAY OK</span>
+      </div>
+      <div class="panel-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border:1px solid var(--border-dim);margin-bottom:8px">
+          <div><div style="font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--accent-primary)">192.168.2.1</div><div style="font-family:'Share Tech Mono',monospace;font-size:9px;color:var(--text-muted);margin-top:2px">PRIMARY DNS</div></div>
+          <div style="font-size:12px;color:var(--text-secondary)">Router DNS</div>
+          <div style="color:var(--accent-warning);border:1px solid var(--accent-warning);padding:2px 8px;font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:1px">VERIFY</div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border:1px solid var(--border-dim)">
+          <div><div style="font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--accent-primary)">192.168.2.1</div><div style="font-family:'Share Tech Mono',monospace;font-size:9px;color:var(--text-muted);margin-top:2px">DEFAULT GATEWAY</div></div>
+          <div style="font-size:12px;color:var(--text-secondary)">Home Router</div>
+          <div style="color:var(--accent-secondary);border:1px solid var(--accent-secondary);padding:2px 8px;font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:1px">OK</div>
+        </div>
+        <div style="margin-top:16px">
+          <div style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--text-muted);margin-bottom:8px;letter-spacing:1px">RECOMMENDED DNS SERVERS</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <div style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--accent-primary);border:1px solid var(--border-dim);padding:4px 10px">8.8.8.8 Google</div>
+            <div style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--accent-primary);border:1px solid var(--border-dim);padding:4px 10px">1.1.1.1 Cloudflare</div>
+            <div style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--accent-primary);border:1px solid var(--border-dim);padding:4px 10px">9.9.9.9 Quad9</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">PASSWORD AUDIT LOG</div>
+        <span class="panel-badge badge-warn" id="pwd-badge">LOADING</span>
+      </div>
+      <div class="panel-body">
+        <div class="password-stats">
+          <div class="pwd-stat" style="--stat-color:var(--accent-secondary)"><div class="pwd-stat-num" id="pwd-strong">--</div><div class="pwd-stat-label">STRONG</div></div>
+          <div class="pwd-stat" style="--stat-color:var(--accent-danger)"><div class="pwd-stat-num" id="pwd-breached">--</div><div class="pwd-stat-label">BREACHED</div></div>
+        </div>
+        <div id="password-list">
+          <div style="padding:12px;font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--text-muted)">Loading password audit data...</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</main>
+
+<footer class="footer">
+  <div class="footer-text">SIEM DASHBOARD — EMMANUEL DAN — DURHAM COLLEGE COMPUTER SYSTEMS</div>
+  <div class="footer-version">v3.0 — LIVE DATA — BUILT WITH PYTHON + FLASK</div>
+</footer>
+
+<script>
+  function updateTime() {
+    const now = new Date();
+    document.getElementById('timestamp').textContent = now.toISOString().replace('T',' ').substring(0,19) + ' UTC';
+  }
+  updateTime();
+  setInterval(updateTime, 1000);
+
+  function updateBar(barId, valId, value) {
+    const bar = document.getElementById(barId);
+    const val = document.getElementById(valId);
+    if (bar) bar.style.width = value + '%';
+    if (val) val.textContent = value;
+  }
+
+  async function loadDashboardData() {
+    try {
+      const response = await fetch('/api/data');
+      const data = await response.json();
+
+      document.getElementById('stat-ports').textContent = data.stats.open_ports;
+      document.getElementById('stat-threats').textContent = data.stats.threats_found;
+      document.getElementById('stat-vulns').textContent = data.stats.vulnerabilities;
+      document.getElementById('stat-files').textContent = data.stats.files_changed;
+      document.getElementById('stat-passwords').textContent = data.stats.passwords_audited;
+      document.getElementById('stat-passwords-desc').textContent = data.stats.passwords_breached + ' found in breach database';
+      document.getElementById('last-scan').textContent = data.last_updated.split(' ')[1];
+
+      const score = data.overall_score;
+      document.getElementById('score-number').textContent = score;
+      document.querySelector('.score-ring-fill').style.strokeDashoffset = 408 * (1 - score / 100);
+      let scoreLabel = score >= 80 ? 'STRONG' : score >= 60 ? 'GOOD' : score >= 40 ? 'FAIR' : 'WEAK';
+      document.getElementById('score-badge').textContent = scoreLabel;
+
+      const s = data.scores;
+      updateBar('bar-firewall','val-firewall',s.firewall);
+      updateBar('bar-ports','val-ports',s.ports);
+      updateBar('bar-ssh','val-ssh',s.ssh);
+      updateBar('bar-vulns','val-vulns',s.vulns);
+      updateBar('bar-passwords','val-passwords',s.passwords);
+      updateBar('bar-files','val-files',s.files);
+
+      document.getElementById('threat-badge').textContent = data.stats.threats_found + ' THREATS';
+      const threatBody = document.getElementById('threat-body');
+      if (data.threats.length > 0) {
+        threatBody.innerHTML = data.threats.slice(0,6).map(t => `
+          <tr>
+            <td><span class="severity-badge sev-${(t.level||'medium').toLowerCase()}">${t.level||'MEDIUM'}</span></td>
+            <td style="font-size:12px">${t.type||''}</td>
+            <td style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--text-muted)">${(t.time||'').slice(-8)}</td>
+            <td style="font-size:11px;color:var(--text-muted)">${(t.details||'').substring(0,35)}</td>
+          </tr>`).join('');
+        const rem = data.threats.length - 6;
+        document.getElementById('threat-footer').textContent = rem > 0 ? `+ ${rem} MORE EVENTS LOGGED` : 'ALL EVENTS SHOWN';
+      } else {
+        threatBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--accent-secondary);padding:16px;font-family:\'Share Tech Mono\',monospace;font-size:11px">✔ NO THREATS DETECTED</td></tr>';
+        document.getElementById('threat-footer').textContent = 'SYSTEM CLEAN';
+      }
+
+      if (data.vulnerabilities.length > 0) {
+        document.getElementById('vuln-detail-body').innerHTML = data.vulnerabilities.map(v => `
+          <tr>
+            <td style="font-family:'Share Tech Mono',monospace;color:var(--accent-primary)">${v.port}</td>
+            <td>${v.service}</td>
+            <td><span class="severity-badge sev-${(v.severity||'low').toLowerCase()}">${v.severity||'LOW'}</span></td>
+            <td style="font-size:11px;color:var(--text-muted)">${(v.recommendation||'').substring(0,30)}</td>
+          </tr>`).join('');
+        const maxRisk = data.vulnerabilities.reduce((m,v) => Math.max(m, v.risk_score||0), 0);
+        document.getElementById('vuln-badge').textContent = maxRisk + '/100 RISK';
+      }
+      document.getElementById('port-badge').textContent = data.stats.open_ports + ' OPEN';
+
+      const feed = document.getElementById('activity-feed');
+      if (data.activity && data.activity.length > 0) {
+        feed.innerHTML = data.activity.map((a,i) => `
+          <div class="activity-item" style="animation-delay:${i*0.1}s">
+            <div class="activity-dot dot-${a.level||'info'}"></div>
+            <div class="activity-content">
+              <div class="activity-title">${a.title||''}</div>
+              <div class="activity-detail">${a.detail||''}</div>
+            </div>
+            <div class="activity-time">${a.time||''}</div>
+          </div>`).join('');
+      }
+
+      document.getElementById('integrity-badge').textContent = data.integrity.total + ' CHANGES';
+      const intList = document.getElementById('integrity-list');
+      const allChanges = [
+        ...data.integrity.modified.map(f=>({file:f,type:'MODIFIED',cls:'change-modified',icon:'✏️'})),
+        ...data.integrity.added.map(f=>({file:f,type:'ADDED',cls:'change-added',icon:'➕'})),
+        ...data.integrity.deleted.map(f=>({file:f,type:'DELETED',cls:'change-deleted',icon:'🗑️'})),
+      ];
+      if (allChanges.length > 0) {
+        intList.innerHTML = allChanges.slice(0,5).map(c => `
+          <div class="integrity-item">
+            <div class="integrity-icon">${c.icon}</div>
+            <div class="integrity-path">${c.file.split('\\').pop()||c.file}</div>
+            <div class="integrity-change ${c.cls}">${c.type}</div>
+          </div>`).join('');
+      } else {
+        intList.innerHTML = '<div style="padding:12px;font-family:\'Share Tech Mono\',monospace;font-size:11px;color:var(--accent-secondary)">✔ No changes detected</div>';
+      }
+
+      document.getElementById('pwd-strong').textContent = data.passwords.strong || 0;
+      document.getElementById('pwd-breached').textContent = data.passwords.breached || 0;
+      document.getElementById('pwd-badge').textContent = (data.passwords.breached||0) + ' BREACHED';
+      const pwdList = document.getElementById('password-list');
+      if (data.passwords.entries && data.passwords.entries.length > 0) {
+        pwdList.innerHTML = data.passwords.entries.slice(0,3).map(p => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border:1px solid var(--border-dim);margin-bottom:6px">
+            <div>
+              <div style="font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--text-primary)">${p.password||'**'}</div>
+              <div style="font-family:'Share Tech Mono',monospace;font-size:9px;color:${p.breached?'var(--accent-danger)':'var(--accent-secondary)'};margin-top:2px">${p.breached?'FOUND IN BREACH DB':'NOT IN BREACH DB'}</div>
+            </div>
+            <span class="severity-badge ${(p.score||0)>=70?'sev-low':(p.score||0)>=40?'sev-medium':'sev-critical'}">${p.score||0}/100</span>
+          </div>`).join('');
+      } else {
+        pwdList.innerHTML = '<div style="padding:12px;font-family:\'Share Tech Mono\',monospace;font-size:11px;color:var(--text-muted)">Run the password analyzer to see data here.</div>';
+      }
+
+    } catch(err) {
+      console.error('Dashboard data load failed:', err);
+    }
+  }
+
+  loadDashboardData();
+  setInterval(loadDashboardData, 30000);
+</script>
+
+</body>
+</html>
