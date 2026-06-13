@@ -14,6 +14,7 @@ REPORT_PATHS = {
     "integrity":     r"C:\file-integrity-monitor\integrity_report.txt",
     "threats":       r"C:\log-analyzer\threat_report.txt",
     "vulnerability": r"C:\vulnerability-scanner\vulnerability_report.txt",
+    "nids":          r"D:\NIDS_Data\reports",
 }
 # ============================================================
 
@@ -156,20 +157,55 @@ def parse_password_report():
         print(f"Error parsing passwords: {e}")
     return stats
 
-def calculate_security_score(threats, vulns, integrity, passwords):
+def parse_nids_report():
+    nids_data = {
+        "total_alerts": 0,
+        "risk_summary": {"Critical": 0, "High": 0, "Medium": 0, "Low": 0},
+        "alerts": [],
+        "last_session": "No sessions yet"
+    }
+    reports_dir = REPORT_PATHS["nids"]
+    if not os.path.exists(reports_dir):
+        return nids_data
+    try:
+        reports = sorted([
+            f for f in os.listdir(reports_dir)
+            if f.startswith('session_report') and f.endswith('.json')
+        ])
+        if not reports:
+            return nids_data
+        latest = os.path.join(reports_dir, reports[-1])
+        with open(latest, 'r') as f:
+            report = json.load(f)
+        nids_data["total_alerts"] = report.get("total_alerts", 0)
+        nids_data["risk_summary"] = report.get("risk_summary", nids_data["risk_summary"])
+        nids_data["last_session"] = report.get("session_start", "Unknown")
+        for alert in report.get("alerts", [])[:10]:
+            c = alert.get("classification", {})
+            g = alert.get("grc", {})
+            nids_data["alerts"].append({
+                "timestamp": alert.get("timestamp", ""),
+                "src_ip": alert.get("src_ip", ""),
+                "dst_ip": alert.get("dst_ip", ""),
+                "description": alert.get("description", ""),
+                "technique_id": c.get("technique_id", ""),
+                "technique_name": c.get("name", ""),
+                "tactic": c.get("tactic", ""),
+                "risk_level": c.get("risk_level", ""),
+                "compliance_flag": c.get("compliance_flag", ""),
+                "nist_csf": g.get("nist_csf", {}).get("category", ""),
+                "response": g.get("response_action", "")
+            })
+    except Exception as e:
+        print(f"Error parsing NIDS report: {e}")
+    return nids_data
+
+def calculate_security_score(threats, vulns, integrity, passwords, nids):
     scores = {}
-
-    # Firewall — always 100 unless we detect otherwise
     scores["firewall"] = 100
-
-    # Ports — based on open risky ports
     risky_ports = [v for v in vulns if v["severity"] in ["CRITICAL", "HIGH"]]
     scores["ports"] = max(0, 100 - (len(risky_ports) * 20))
-
-    # SSH — no SSH config found = good
     scores["ssh"] = 100
-
-    # Vulnerabilities
     vuln_score = 100
     for v in vulns:
         if v["severity"] == "CRITICAL":
@@ -179,18 +215,19 @@ def calculate_security_score(threats, vulns, integrity, passwords):
         elif v["severity"] == "MEDIUM":
             vuln_score -= 8
     scores["vulns"] = max(0, vuln_score)
-
-    # Passwords
     if passwords["total"] > 0:
         breach_ratio = passwords["breached"] / passwords["total"]
         scores["passwords"] = max(0, int(100 - (breach_ratio * 100)))
     else:
         scores["passwords"] = 100
-
-    # Files
     scores["files"] = max(0, 100 - (integrity["total"] * 5))
 
-    # Overall
+    # NIDS score — deduct based on critical/high alerts
+    nids_score = 100
+    nids_score -= nids["risk_summary"].get("Critical", 0) * 20
+    nids_score -= nids["risk_summary"].get("High", 0) * 10
+    scores["nids"] = max(0, nids_score)
+
     overall = int(sum(scores.values()) / len(scores))
     return overall, scores
 
@@ -204,9 +241,9 @@ def get_data():
     vulns = parse_vulnerability_report()
     integrity = parse_integrity_report()
     passwords = parse_password_report()
-    overall_score, scores = calculate_security_score(threats, vulns, integrity, passwords)
+    nids = parse_nids_report()
+    overall_score, scores = calculate_security_score(threats, vulns, integrity, passwords, nids)
 
-    # Build activity feed
     activity = []
     for t in threats[:5]:
         activity.append({
@@ -230,6 +267,13 @@ def get_data():
             "time": "Recent",
             "level": "medium"
         })
+    for a in nids["alerts"][:3]:
+        activity.append({
+            "title": f"NIDS: {a['technique_id']} — {a['technique_name']}",
+            "detail": a["description"][:60],
+            "time": a["timestamp"][-8:] if len(a["timestamp"]) > 8 else a["timestamp"],
+            "level": a["risk_level"].lower()
+        })
 
     return jsonify({
         "overall_score": overall_score,
@@ -238,6 +282,7 @@ def get_data():
         "vulnerabilities": vulns,
         "integrity": integrity,
         "passwords": passwords,
+        "nids": nids,
         "activity": activity[:10],
         "stats": {
             "open_ports": len([v for v in vulns if v["severity"] in ["CRITICAL", "HIGH"]]),
@@ -246,6 +291,8 @@ def get_data():
             "files_changed": integrity["total"],
             "passwords_audited": passwords["total"],
             "passwords_breached": passwords["breached"],
+            "nids_alerts": nids["total_alerts"],
+            "nids_critical": nids["risk_summary"].get("Critical", 0),
         },
         "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     })
